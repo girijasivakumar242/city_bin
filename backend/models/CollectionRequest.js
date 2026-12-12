@@ -19,6 +19,12 @@ const collectionRequestSchema = new mongoose.Schema(
       required: true,
     },
 
+    complaintId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Complaint",
+      default: null,
+    },
+
 status: {
   type: String,
   enum: [

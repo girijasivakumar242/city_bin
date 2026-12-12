@@ -20,6 +20,23 @@ const complaintSchema = new mongoose.Schema(
       trim: true,
     },
 
+    assignedTruckId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Truck",
+      default: null,
+    },
+
+    assignedAt: {
+      type: Date,
+      default: null,
+    },
+
+    assignedRouteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Route",
+      default: null,
+    },
+
     description: {
       type: String,
       required: true,

@@ -15,6 +15,7 @@ const {
 
 const Route = require("../models/Route");
 const Bin = require("../models/Bin");
+const Complaint = require("../models/Complaint");
 
 const {
   getRoadRoute,
@@ -268,6 +269,52 @@ const runRouteOptimizationInternal = async () => {
   // 1. GET PENDING COLLECTION REQUESTS
   // ----------------------------------------------------------
 
+  const unroutedComplaints = await Complaint.find({
+    status: { $in: ["Pending", "Assigned", "In Progress"] },
+    assignedRouteId: null,
+    binId: { $exists: true, $nin: [null, ""] },
+  });
+
+  for (const complaint of unroutedComplaints) {
+    let complaintBin = await Bin.findOne({ binId: complaint.binId });
+
+    if (
+      !complaintBin &&
+      mongoose.Types.ObjectId.isValid(complaint.binId)
+    ) {
+      complaintBin = await Bin.findById(complaint.binId);
+    }
+
+    if (!complaintBin) {
+      continue;
+    }
+
+    const existingComplaintRequest = await CollectionRequest.findOne({
+      complaintId: complaint._id,
+      status: { $in: ["NOT_ASSIGNED", "PENDING", "ASSIGNED"] },
+    });
+
+    if (!existingComplaintRequest) {
+      await CollectionRequest.create({
+        binId: complaintBin._id,
+        priority: "CRITICAL",
+        levelAtRequest: Math.max(Number(complaintBin.level) || 0, 100),
+        complaintId: complaint._id,
+        status: "NOT_ASSIGNED",
+      });
+    }
+
+    if (complaint.assignedTruckId) {
+      await Truck.findByIdAndUpdate(complaint.assignedTruckId, {
+        $set: { assignmentStatus: "NOT_ASSIGNED" },
+      });
+      complaint.assignedTruckId = null;
+      complaint.assignedAt = null;
+      complaint.status = "Pending";
+      await complaint.save();
+    }
+  }
+
   const fetchedRequests =
     await CollectionRequest.find({
       status: {
@@ -309,7 +356,11 @@ const runRouteOptimizationInternal = async () => {
   const requests = Array.from(requestsByBin.values());
 
   const zeroLevelRequestIds = requests
-    .filter((request) => Number(request.binId?.level) <= 0)
+    .filter(
+      (request) =>
+        Number(request.binId?.level) <= 0 &&
+        !request.complaintId
+    )
     .map((request) => request._id);
 
   if (zeroLevelRequestIds.length > 0) {
@@ -329,10 +380,8 @@ const runRouteOptimizationInternal = async () => {
 
   const eligibleRequests = requests.filter(
     (request) =>
-      Number(request.binId?.level) > 0 &&
-      ["HIGH", "CRITICAL"].includes(
-        request.priority
-      )
+      (Number(request.binId?.level) > 0 || request.complaintId) &&
+      ["HIGH", "CRITICAL"].includes(request.priority)
   );
 
   const nonPriorityRequestIds = requests
@@ -1562,6 +1611,17 @@ const runRouteOptimizationInternal = async () => {
 
         await request.save();
 
+        if (request.complaintId) {
+          await Complaint.findByIdAndUpdate(request.complaintId, {
+            $set: {
+              status: "Assigned",
+              assignedTruckId: optimizedRoute.mongoTruckId,
+              assignedRouteId: savedRoute._id,
+              assignedAt: new Date(),
+            },
+          });
+        }
+
         console.log(
           `Request ${request._id} assigned to ${optimizedRoute.truckId}`
         );
@@ -1908,7 +1968,25 @@ const collectRouteBin = async (req, res) => {
       collectionRequest.collectedAt = new Date();
 
       await collectionRequest.save();
+
+      if (collectionRequest.complaintId) {
+        await Complaint.findByIdAndUpdate(collectionRequest.complaintId, {
+          $set: { status: "Resolved" },
+        });
+      }
     }
+
+    await Complaint.updateMany(
+      {
+        status: { $ne: "Resolved" },
+        $or: [
+          { assignedRouteId: route._id },
+          { assignedTruckId: truck._id, binId: bin.binId },
+          { binId: bin.binId, assignedTruckId: truck._id },
+        ],
+      },
+      { $set: { status: "Resolved" } }
+    );
 
     // =====================================================
     // CHECK WHETHER ALL BINS ARE COLLECTED

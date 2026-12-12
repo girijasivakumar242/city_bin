@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import "../styles/CustomerDashboard.css";
 
@@ -10,6 +10,8 @@ function CustomerDashboard() {
   const [media, setMedia] = useState(null);
 
   const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState(null);
+  const submissionInProgress = useRef(false);
 
   const [complaints, setComplaints] = useState([]);
   const [complaintsLoading, setComplaintsLoading] = useState(true);
@@ -88,6 +90,18 @@ function CustomerDashboard() {
 
   }, []);
 
+  useEffect(() => {
+    if (!toast) {
+      return undefined;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setToast(null);
+    }, 4000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [toast]);
+
 
   // ================= SUBMIT COMPLAINT =================
 
@@ -96,16 +110,24 @@ function CustomerDashboard() {
 const handleSubmit = async (e) => {
   e.preventDefault();
 
-  const token = localStorage.getItem("token");
-
-  if (!token) {
-    alert("Please login first");
+  if (submissionInProgress.current) {
     return;
   }
 
-  try {
-    setLoading(true);
+  const token = localStorage.getItem("token");
 
+  if (!token) {
+    setToast({
+      type: "error",
+      message: "Please log in before submitting a complaint.",
+    });
+    return;
+  }
+
+  submissionInProgress.current = true;
+  setLoading(true);
+
+  try {
     const tokenPayload = JSON.parse(
       atob(token.split(".")[1])
     );
@@ -134,7 +156,10 @@ const handleSubmit = async (e) => {
       formData
     );
 
-    alert(response.data.message);
+    setToast({
+      type: "success",
+      message: response.data.message || "Complaint submitted successfully.",
+    });
 
     // Clear form
     setLocation("");
@@ -146,12 +171,17 @@ const handleSubmit = async (e) => {
 
     console.log("COMPLAINT ERROR:", error);
 
-    alert(
-      error.response?.data?.message ||
-      "Failed to submit complaint"
-    );
+    setToast({
+      type: "error",
+      message:
+        error.response?.data?.message ||
+        (error.request
+          ? "Couldn't reach the server. Check your connection and try again."
+          : "Couldn't submit your complaint. Please try again."),
+    });
 
   } finally {
+    submissionInProgress.current = false;
     setLoading(false);
   }
 };
@@ -178,6 +208,15 @@ const handleSubmit = async (e) => {
 
     <div className="customer-dashboard">
 
+      {toast && (
+        <div
+          className={`complaint-toast complaint-toast-${toast.type}`}
+          role={toast.type === "error" ? "alert" : "status"}
+          aria-live={toast.type === "error" ? "assertive" : "polite"}
+        >
+          {toast.message}
+        </div>
+      )}
 
       {/* ================= HEADER ================= */}
 
@@ -378,11 +417,17 @@ const handleSubmit = async (e) => {
               type="submit"
               className="submit-complaint"
               disabled={loading}
+              aria-busy={loading}
             >
 
-              {loading
-                ? "Submitting..."
-                : "Submit Complaint"}
+              {loading ? (
+                <>
+                  <span className="complaint-spinner" aria-hidden="true" />
+                  Submitting...
+                </>
+              ) : (
+                "Submit Complaint"
+              )}
 
             </button>
 

@@ -48,6 +48,9 @@ const TruckDashboard = () => {
     const [routes, setRoutes] =
         useState([]);
 
+    const [assignedComplaints, setAssignedComplaints] =
+        useState([]);
+
     const [routeLoading, setRouteLoading] =
         useState(false);
 
@@ -166,8 +169,57 @@ const TruckDashboard = () => {
         }
 
         fetchMyRoutes();
+        fetchAssignedComplaints();
 
     }, [truck]);
+
+    const fetchAssignedComplaints = async () => {
+        try {
+            const token = localStorage.getItem("token");
+            const response = await axios.get(
+                "http://localhost:5000/api/complaints/assigned",
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            setAssignedComplaints(response.data.complaints || []);
+        } catch (error) {
+            console.error("FETCH ASSIGNED COMPLAINTS ERROR:", error);
+        }
+    };
+
+    const handleCollectComplaint = async (complaintId) => {
+        try {
+            const token = localStorage.getItem("token");
+            await axios.post(
+                `http://localhost:5000/api/complaints/${complaintId}/collect`,
+                {},
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            setAssignedComplaints((previous) =>
+                previous.filter((complaint) => complaint._id !== complaintId)
+            );
+
+            setTruck((previous) =>
+                previous
+                    ? { ...previous, assignmentStatus: "NOT_ASSIGNED" }
+                    : previous
+            );
+        } catch (error) {
+            alert(
+                error.response?.data?.message ||
+                "Failed to collect complaint"
+            );
+        }
+    };
 
 
     const fetchMyRoutes = async () => {
@@ -996,6 +1048,32 @@ const TruckDashboard = () => {
                     </p>
 
                 </section>
+
+
+                {assignedComplaints.length > 0 && (
+                    <section className="availability-card">
+                        <div>
+                            <span className="section-label">
+                                ASSIGNED COMPLAINTS
+                            </span>
+
+                            {assignedComplaints.map((complaint) => (
+                                <div key={complaint._id}>
+                                    <h3>{complaint.location}</h3>
+                                    <p>{complaint.description}</p>
+                                    <button
+                                        className="availability-toggle active"
+                                        onClick={() =>
+                                            handleCollectComplaint(complaint._id)
+                                        }
+                                    >
+                                        Mark Collected
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
 
 
                 {/* =================================================

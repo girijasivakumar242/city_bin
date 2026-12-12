@@ -47,6 +47,11 @@ app.use("/api/depots", depotRoutes);
 
 const checkPendingRequests = async () => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      console.warn("AUTO CHECK: MongoDB is not connected; skipping check");
+      return;
+    }
+
     const pendingCount = await CollectionRequest.countDocuments({
       status: {
         $in: [
@@ -83,7 +88,11 @@ const checkPendingRequests = async () => {
 };
 
 mongoose
-  .connect(process.env.MONGO_URI)
+  .connect(process.env.MONGO_URI, {
+    family: 4,
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000,
+  })
   .then(() => {
     console.log("MongoDB connected");
 
@@ -100,3 +109,11 @@ mongoose
   .catch((error) => {
     console.log("MongoDB connection error:", error);
   });
+
+mongoose.connection.on("disconnected", () => {
+  console.warn("MongoDB disconnected; automatic checks will pause");
+});
+
+mongoose.connection.on("error", (error) => {
+  console.error("MongoDB connection error:", error.message);
+});
